@@ -35,4 +35,12 @@ The first patch carries the donor integration and pins the package feeds. The su
 
 ## Verification
 
-The source configuration and kernel and wireless patch preparation passed. The board DTB compiled with the Slate AX compatible string, NSS nodes and ath11k firmware memory mode 1. Runtime verification requires the physical router. Test routed LAN-to-WAN and Wi-Fi-to-WAN flows separately between external hosts and check that ECM accelerated-flow and NSS packet counters increase during each test.
+The complete build passed for OpenWrt 25.12.6 and Linux 6.12.112. The sysupgrade metadata lists both `glinet,gl-axt1800` and the vendor board ID `glinet,axt1800`. The SquashFS payload contains the NSS firmware, the host driver, ECM and ath11k with Wi-Fi offload enabled. The initramfs FIT selects the Slate AX device tree. The default management interface in this build is SSH. Select `luci` in menuconfig for the web interface.
+
+Images, checksums and matching packages are available in [GitHub Releases](https://github.com/miercolesv/axt1800-qcm/releases). This build awaits a physical boot test. To verify acceleration after boot, start with plain wired WAN routing and test from two external hosts. Run a second routed test from a Wi-Fi client. Check the NSS IPv4 and Wi-Fi counters before and during the corresponding transfers.
+
+```sh
+cat /sys/module/ath11k/parameters/nss_offload
+cat /sys/kernel/debug/qca-nss-drv/stats/ipv4
+cat /sys/kernel/debug/qca-nss-drv/stats/wifili
+```
