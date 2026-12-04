@@ -4,7 +4,9 @@ This source port targets the Slate AX with Qualcomm NSS wired routing, ECM flow 
 
 ## Build from source
 
-Use an x86-64 Linux machine or VM and build as a regular user on a Linux filesystem. Allow about 35 GB of free disk space for sources, the toolchain and build intermediates. On Ubuntu 24.04 or Debian 13, install the build dependencies first. [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem)
+Use an x86-64 Linux machine or VM and build as a regular user on a Linux filesystem. Allow about 35 GB of free disk space for sources, the toolchain and build intermediates. [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem)
+
+### Ubuntu 24.04 or Debian 13
 
 ```sh
 sudo apt update
@@ -12,6 +14,22 @@ sudo apt install build-essential bison ca-certificates cpio curl file flex gawk 
   gettext git libelf-dev libncurses-dev libssl-dev perl python3 \
   python3-setuptools python3-venv rsync time unzip wget xz-utils zlib1g-dev zstd
 ```
+
+### CachyOS
+
+On x86-64 CachyOS, open Bash for the commands below. Update the system and install the build dependencies with pacman.
+
+```sh
+bash
+```
+
+```sh
+sudo pacman -Syu --needed base-devel bash bc bzip2 ca-certificates cpio curl \
+  diffutils file findutils gawk gettext git gzip libelf ncurses openssl perl \
+  python python-setuptools rsync tar time unzip util-linux wget which xz zlib zstd
+```
+
+### Compile the Slate AX firmware
 
 Clone this repository and run the build script. Choose a directory name that does not exist yet. `JOBS` defaults to 4. Set it to suit your CPU and available RAM.
 
