@@ -1,0 +1,58 @@
+From 21b83799feb52c1e020b6d544ddfdd4f35d0f15a Mon Sep 17 00:00:00 2001
+From: Codex <codex@localhost>
+Date: Fri, 4 Dec 2026 14:45:38 +0000
+Subject: [PATCH] Check Slate AX service permissions before packing the root
+ filesystem
+
+---
+ include/rootfs.mk                |  1 +
+ scripts/check-slate-ax-rootfs.sh | 26 ++++++++++++++++++++++++++
+ 2 files changed, 27 insertions(+)
+ create mode 100755 scripts/check-slate-ax-rootfs.sh
+
+diff --git a/include/rootfs.mk b/include/rootfs.mk
+index 02fa3b1..aba4162 100644
+--- a/include/rootfs.mk
++++ b/include/rootfs.mk
+@@ -123,5 +123,6 @@ define prepare_rootfs
+ 		$(1)/var/lock/*.lock
+ 	$(call clean_ipkg,$(1))
+ 	$(call mklibs,$(1))
++	$(if $(CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_glinet_gl-axt1800),$(TOPDIR)/scripts/check-slate-ax-rootfs.sh "$(1)")
+ 	$(if $(SOURCE_DATE_EPOCH),find $(1)/ -mindepth 1 -execdir touch -hcd "@$(SOURCE_DATE_EPOCH)" "{}" +)
+ endef
+diff --git a/scripts/check-slate-ax-rootfs.sh b/scripts/check-slate-ax-rootfs.sh
+new file mode 100755
+index 0000000..0713191
+--- /dev/null
++++ b/scripts/check-slate-ax-rootfs.sh
+@@ -0,0 +1,26 @@
++#!/bin/sh
++# Check the permissions a service outside the root user/group receives.
++set -eu
++root=${1:?expected a staged Slate AX root filesystem}
++check() {
++    kind=$1
++    required=$2
++    shift 2
++    for path do
++        if ! test "$kind" "$path"; then
++            echo "Missing or unexpected file type: $path" >&2
++            exit 1
++        fi
++        mode=$(stat -Lc '%a' "$path")
++        if [ "$((0$mode & required))" -ne "$required" ]; then
++            echo "Mode $mode prevents service access to $path. Rebuild from a fresh checkout under umask 022." >&2
++            exit 1
++        fi
++    done
++}
++
++# Change directory so every path is interpreted inside this particular image.
++cd "$root"
++check -d 1 . bin sbin etc lib usr usr/bin usr/lib usr/share usr/share/acl.d
++check -f 5 bin/busybox sbin/ubusd lib/ld-musl-aarch64.so.1
++check -f 4 etc/passwd etc/group lib/libgcc_s.so.1 lib/libubox.so.* lib/libblobmsg_json.so.* usr/lib/libjson-c.so.5
+-- 
+2.56.1
+
