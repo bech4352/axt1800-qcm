@@ -4,23 +4,15 @@ This source port targets the Slate AX with Qualcomm NSS wired routing, ECM flow 
 
 ## Build from source
 
-On a Linux host with the [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem), clone this repository. From its root, run the following with a configured Git identity.
+On a Linux host with the [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem), run this command from the port directory. Supply a new working directory. Budget space for a full OpenWrt toolchain build.
 
 ```sh
-umask 022
-git clone --branch v25.12.6 --depth 1 https://github.com/openwrt/openwrt.git openwrt
-git -C openwrt switch -c custom/slate-ax-nss
-(cd openwrt && git am ../patches/*.patch)
-cd openwrt
-./scripts/feeds update -a
-./scripts/feeds install -a
-cp configs/gl-axt1800-nss.config .config
-make defconfig
-make -j4 download
-make -j4
+./build.sh ./openwrt-clean
 ```
 
-To customize installed packages, run `make menuconfig` after `make defconfig`. Image outputs go to `bin/targets/qualcommax/ipq60xx/`. The board profile is `glinet_gl-axt1800`. The GL-AX1800 has a separate profile.
+The script sets umask 022 before cloning OpenWrt, applying patches, fetching feeds and running make. It checks the upstream revision. The fourth patch checks service permissions during root filesystem assembly. The board seed includes the standard LuCI web interface and its uHTTPd web server. Set `JOBS` to change the default of four parallel jobs.
+
+Image outputs go to `bin/targets/qualcommax/ipq60xx/`. The board profile is `glinet_gl-axt1800`. The GL-AX1800 has a separate profile.
 
 ## Source revisions
 
@@ -35,9 +27,13 @@ The first patch carries the donor integration and pins the package feeds. The su
 
 ## Verification
 
-The complete build passed for OpenWrt 25.12.6 and Linux 6.12.112. The sysupgrade metadata lists both `glinet,gl-axt1800` and the vendor board ID `glinet,axt1800`. The SquashFS payload contains the NSS firmware, the host driver, ECM and ath11k with Wi-Fi offload enabled. The initramfs FIT selects the Slate AX device tree. The default management interface in this build is SSH. Select `luci` in menuconfig for the web interface.
+The published `builds/25.12.6-nss.1` artifacts have root-only access to the musl loader and libgcc. Normal startup stalls at ubus. The directory modes in the checkout matter because the OpenWrt packaging recipes preserve modes when copying base files and libraries. Reusing an old checkout or binary package can carry these modes into a new image.
 
-Images, checksums and matching packages are available in [GitHub Releases](https://github.com/miercolesv/axt1800-qcm/releases). This build awaits a physical boot test. To verify acceleration after boot, start with plain wired WAN routing and test from two external hosts. Run a second routed test from a Wi-Fi client. Check the NSS IPv4 and Wi-Fi counters before and during the corresponding transfers.
+The [permission-corrected factory and sysupgrade downloads](https://github.com/bech4352/axt1800-qcm/tree/builds/25.12.6-nss.1-permissions/firmware) repackage the published kernel and root filesystem. Shared paths were compared with the official OpenWrt 25.12.6 image for this board. For the extra /init file the reference is the executable script in the pinned OpenWrt checkout. Those archived images provide SSH by default. New builds also include LuCI. The first serial checkpoint is `procd: - init -`. From a normal shell, run `ubus call system board` to check board identity and message bus operation.
+
+For the GL-AXT1800 U-Boot web recovery page use `factory.ubi`. The stock GL.iNet firmware upgrade page takes `factory.bin` with settings preservation disabled. An already running OpenWrt installation uses `sysupgrade.bin`. Recovery replaces the installed firmware and can clear settings. [OpenWrt board installation instructions](https://github.com/openwrt/openwrt/commit/c3f2bb7afc72a6b6af99ff466bc22d9f123e36ab)
+
+To verify acceleration after boot, start with plain wired WAN routing and test from two external hosts. Run a second routed test from a Wi-Fi client. Check the NSS IPv4 and Wi-Fi counters before and during the corresponding transfers.
 
 ```sh
 cat /sys/module/ath11k/parameters/nss_offload

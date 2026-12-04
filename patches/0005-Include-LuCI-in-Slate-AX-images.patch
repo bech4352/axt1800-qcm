@@ -1,0 +1,21 @@
+From a4244b7204189ea68054bc0cf6071222214a0f1e Mon Sep 17 00:00:00 2001
+From: Codex <codex@localhost>
+Date: Fri, 4 Dec 2026 14:55:36 +0000
+Subject: [PATCH] Include the standard LuCI web interface in Slate AX images
+
+---
+ configs/gl-axt1800-nss.config | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/configs/gl-axt1800-nss.config b/configs/gl-axt1800-nss.config
+index 797299f..1db76df 100644
+--- a/configs/gl-axt1800-nss.config
++++ b/configs/gl-axt1800-nss.config
+@@ -7,3 +7,4 @@ CONFIG_PACKAGE_kmod-ath11k-ahb=y
+ CONFIG_ATH11K_NSS_SUPPORT=y
+ # CONFIG_ATH11K_NSS_MESH_SUPPORT is not set
+ CONFIG_ATH11K_MEM_PROFILE_512M=y
++CONFIG_PACKAGE_luci=y
+-- 
+2.56.1
+
