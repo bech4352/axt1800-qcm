@@ -14,6 +14,13 @@ The script sets umask 022 before cloning OpenWrt, applying patches, fetching fee
 
 Image outputs go to `bin/targets/qualcommax/ipq60xx/`. The board profile is `glinet_gl-axt1800`. The GL-AX1800 has a separate profile.
 
+## Travel networking
+
+- Use **Services → Travelmate** to create the Wi-Fi uplink `trm_wwan` and add a saved hotel or hotspot network. The interface wizard assigns it to the WAN firewall zone.
+- Connect a phone over USB and enable tethering. On iOS, accept **Trust This Computer** if prompted. In **Network → Interfaces**, add a DHCP client named `tether`, select the phone's USB Ethernet device from the device list, and assign it to the WAN firewall zone. The image includes RNDIS, CDC Ethernet, CDC-NCM and iPhone tether drivers.
+- In **Network → MultiWAN Manager**, enable tracking for `wan` and whichever backup interfaces you configured. Give each interface a different route metric in **Network → Interfaces**. Under MultiWAN members, use ascending metrics for the preferred order, for example wired WAN, Wi-Fi, then phone. Add those members to one policy and select it for the default IPv4 rule. Existing connections may reconnect when the uplink changes.
+- In **Network → Interfaces**, create a WireGuard tunnel, or import a provider profile under **VPN → OpenVPN**. In **Services → Policy Routing**, enable PBR and create a policy selecting the tunnel and matching the clients or destinations that should use it. Verify the selected public IP from a client. When using MultiWAN and VPN policies together, repeat that check after a failover. If acceleration changes the result, stop ECM with `/etc/init.d/qca-nss-ecm stop` and repeat the test to isolate acceleration from routing.
+
 ## Source revisions
 
 | Component | Revision |
