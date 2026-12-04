@@ -1,0 +1,1133 @@
+From 9737af57c9492b79a2432325f49210a231f0c47c Mon Sep 17 00:00:00 2001
+From: Codex <codex@localhost>
+Date: Fri, 4 Dec 2026 13:26:45 +0000
+Subject: [PATCH 2/3] Port NSS kernel and ath11k patches to the 25.12.6 sources
+
+---
+ .../068-ath11k-add-rx-histogram-stats.patch   |   6 +-
+ ...-support-on-NSS-offload-for-STA-mode.patch |   4 +-
+ .../999-900-bss-transition-handling.patch     |  19 +-
+ ...03-mac80211-ath11k-fw-dynamic-muedca.patch |   6 +-
+ .../300-ath11k-nss-mesh-offload-support.patch |  58 +++---
+ ...pport-net-bonding-over-LAG-interface.patch | 113 +++++-----
+ ...-5-qca-nss-clients-add-vxlan-support.patch |  26 +--
+ ...-2-qca-nss-clients-add-ipsec-support.patch | 193 +-----------------
+ .../0981-1-qca-skb_recycler-support.patch     |  85 ++++----
+ 9 files changed, 173 insertions(+), 337 deletions(-)
+
+diff --git a/package/kernel/mac80211/patches/nss/ath11k/068-ath11k-add-rx-histogram-stats.patch b/package/kernel/mac80211/patches/nss/ath11k/068-ath11k-add-rx-histogram-stats.patch
+index a9d715c..53e6f34 100644
+--- a/package/kernel/mac80211/patches/nss/ath11k/068-ath11k-add-rx-histogram-stats.patch
++++ b/package/kernel/mac80211/patches/nss/ath11k/068-ath11k-add-rx-histogram-stats.patch
+@@ -528,9 +528,9 @@ Signed-off-by: Manikanta Pubbisetty <mpubbise@codeaurora.org>
+  		break;
+  	}
+ @@ -1472,6 +1506,9 @@ ath11k_hal_rx_parse_mon_status_tlv(struc
+- 		peer_id = ath11k_hal_rx_mpduinfo_get_peerid(ab, mpdu_info);
+- 		if (peer_id)
+- 			ppdu_info->peer_id = peer_id;
++ 				(struct hal_rx_mpdu_info *)tlv_data;
++ 
++ 		ppdu_info->peer_id = ath11k_hal_rx_mpduinfo_get_peerid(ab, mpdu_info);
+ +
+ +		ppdu_info->mpdu_len += ab->hw_params.hw_ops->rx_desc_get_hal_mpdu_len(mpdu_info);
+ +
+diff --git a/package/kernel/mac80211/patches/nss/ath11k/211-002-ath11k-add-WDS-offload-support-on-NSS-offload-for-STA-mode.patch b/package/kernel/mac80211/patches/nss/ath11k/211-002-ath11k-add-WDS-offload-support-on-NSS-offload-for-STA-mode.patch
+index 1adf25d..e331bf7 100644
+--- a/package/kernel/mac80211/patches/nss/ath11k/211-002-ath11k-add-WDS-offload-support-on-NSS-offload-for-STA-mode.patch
++++ b/package/kernel/mac80211/patches/nss/ath11k/211-002-ath11k-add-WDS-offload-support-on-NSS-offload-for-STA-mode.patch
+@@ -777,9 +777,9 @@ Signed-off-by: Sathishkumar Muruganandam <murugana@codeaurora.org>
+ --- a/drivers/net/wireless/ath/ath11k/wmi.c
+ +++ b/drivers/net/wireless/ath/ath11k/wmi.c
+ @@ -161,6 +161,8 @@ static const struct wmi_tlv_policy wmi_t
+- 		.min_len = sizeof(struct ath11k_wmi_p2p_noa_info) },
+- 	[WMI_TAG_P2P_NOA_EVENT] = {
+  		.min_len = sizeof(struct wmi_p2p_noa_event) },
++ 	[WMI_TAG_PDEV_CSA_SWITCH_COUNT_STATUS_EVENT] = {
++ 		.min_len = sizeof(struct wmi_pdev_csa_switch_ev) },
+ +	[WMI_TAG_WDS_ADDR_EVENT] = {
+ +		.min_len = sizeof(struct wmi_wds_addr_event) },
+  };
+diff --git a/package/kernel/mac80211/patches/nss/ath11k/999-900-bss-transition-handling.patch b/package/kernel/mac80211/patches/nss/ath11k/999-900-bss-transition-handling.patch
+index 9804aa8..2fab624 100644
+--- a/package/kernel/mac80211/patches/nss/ath11k/999-900-bss-transition-handling.patch
++++ b/package/kernel/mac80211/patches/nss/ath11k/999-900-bss-transition-handling.patch
+@@ -455,7 +455,7 @@
+  		break;
+  	case HTT_T2H_MSG_TYPE_PPDU_STATS_IND:
+  		ath11k_htt_pull_ppdu_stats(ab, skb);
+-@@ -2866,25 +2882,25 @@ static void ath11k_dp_rx_h_undecap(struc
++@@ -2866,24 +2882,24 @@ static void ath11k_dp_rx_h_undecap(struc
+  }
+  
+  static struct ath11k_peer *
+@@ -469,9 +469,8 @@
+ -	lockdep_assert_held(&ab->base_lock);
+ +	lockdep_assert_held(&ar->ab->base_lock);
+  
+- 	if (rxcb->peer_id)
+--		peer = ath11k_peer_find_by_id(ab, rxcb->peer_id);
+-+		peer = ath11k_peer_find_by_id(ar, rxcb->peer_id);
++-	peer = ath11k_peer_find_by_id(ab, rxcb->peer_id);
+++	peer = ath11k_peer_find_by_id(ar, rxcb->peer_id);
+  
+  	if (peer)
+  		return peer;
+@@ -638,14 +637,11 @@
+  		struct hal_rx_phyrx_rssi_legacy_info *rssi =
+  			(struct hal_rx_phyrx_rssi_legacy_info *)tlv_data;
+  		u32 reception_type = 0;
+-@@ -1542,11 +1541,11 @@ ath11k_hal_rx_parse_mon_status_tlv(struc
++@@ -1542,8 +1541,8 @@ ath11k_hal_rx_parse_mon_status_tlv(struc
+  				(struct hal_rx_mpdu_info *)tlv_data;
+- 		u16 peer_id;
+  
+--		peer_id = ath11k_hal_rx_mpduinfo_get_peerid(ab, mpdu_info);
+-+		peer_id = ath11k_hal_rx_mpduinfo_get_peerid(ar->ab, mpdu_info);
+- 		if (peer_id)
+- 			ppdu_info->peer_id = peer_id;
++-		ppdu_info->peer_id = ath11k_hal_rx_mpduinfo_get_peerid(ab, mpdu_info);
+++		ppdu_info->peer_id = ath11k_hal_rx_mpduinfo_get_peerid(ar->ab, mpdu_info);
+  
+ -		ppdu_info->mpdu_len += ab->hw_params.hw_ops->rx_desc_get_hal_mpdu_len(mpdu_info);
+ +		ppdu_info->mpdu_len += ar->ab->hw_params.hw_ops->rx_desc_get_hal_mpdu_len(mpdu_info);
+@@ -692,7 +688,7 @@
+  				   struct ath11k_vif *ap_vlan_arvif,
+  				   struct ieee80211_sta *sta);
+  
+-@@ -912,16 +912,16 @@ void ath11k_mac_peer_cleanup_all(struct
++@@ -912,17 +912,17 @@ void ath11k_mac_peer_cleanup_all(struct
+  
+  	lockdep_assert_held(&ar->conf_mutex);
+  
+@@ -704,6 +700,7 @@
+  		ath11k_peer_rx_tid_cleanup(ar, peer);
+ -		ath11k_peer_rhash_delete(ab, peer);
+ +		ath11k_peer_rhash_delete(ar, peer);
++ 		ath11k_mac_station_cleanup(peer->sta);
+  		list_del(&peer->list);
+  		kfree(peer);
+  	}
+diff --git a/package/kernel/mac80211/patches/nss/subsys/203-mac80211-ath11k-fw-dynamic-muedca.patch b/package/kernel/mac80211/patches/nss/subsys/203-mac80211-ath11k-fw-dynamic-muedca.patch
+index 50e3d38..6f031de 100644
+--- a/package/kernel/mac80211/patches/nss/subsys/203-mac80211-ath11k-fw-dynamic-muedca.patch
++++ b/package/kernel/mac80211/patches/nss/subsys/203-mac80211-ath11k-fw-dynamic-muedca.patch
+@@ -73,9 +73,9 @@ Signed-off-by: Muna Sinada <msinada@codeaurora.org>
+ --- a/include/uapi/linux/nl80211.h
+ +++ b/include/uapi/linux/nl80211.h
+ @@ -1361,6 +1361,10 @@
+-  *	user space that the NAN new cluster has been joined. The cluster ID is
+-  *	indicated by %NL80211_ATTR_MAC.
+-  *
++  *	%NL80211_CMD_NAN_SET_LOCAL_SCHED and %NL80211_ATTR_NAN_SCHED_DEFERRED)
++  *	has been completed. The presence of %NL80211_ATTR_NAN_SCHED_UPDATE_SUCCESS
++  *	indicates that the update was successful.
+ + * @NL80211_CMD_UPDATE_HE_MUEDCA_PARAMS: Updated MU-EDCA parameters from driver.
+ + *	This event is used to update dynamic MU-EDCA parameters in Beacon frame,
+ + *	coming from driver and now need to be reflected in Beacon frame.
+diff --git a/package/kernel/mac80211/patches/nss/subsys/300-ath11k-nss-mesh-offload-support.patch b/package/kernel/mac80211/patches/nss/subsys/300-ath11k-nss-mesh-offload-support.patch
+index a0ca119..4422061 100644
+--- a/package/kernel/mac80211/patches/nss/subsys/300-ath11k-nss-mesh-offload-support.patch
++++ b/package/kernel/mac80211/patches/nss/subsys/300-ath11k-nss-mesh-offload-support.patch
+@@ -1175,7 +1175,7 @@ Signed-off-by: Gautham Kumar Senthilkumaran <quic_gauthamk@quicinc.com>
+  void mesh_pathtbl_unregister(struct ieee80211_sub_if_data *sdata)
+ --- a/net/mac80211/tx.c
+ +++ b/net/mac80211/tx.c
+-@@ -2632,7 +2632,7 @@ static struct sk_buff *ieee80211_build_h
++@@ -2670,7 +2670,7 @@
+  	bool multicast;
+  	u16 info_id = 0;
+  	struct ieee80211_chanctx_conf *chanctx_conf = NULL;
+@@ -1184,46 +1184,52 @@ Signed-off-by: Gautham Kumar Senthilkumaran <quic_gauthamk@quicinc.com>
+  	int ret;
+  	u8 link_id = u32_get_bits(ctrl_flags, IEEE80211_TX_CTRL_MLO_LINK);
+  
+-@@ -2644,6 +2644,9 @@ static struct sk_buff *ieee80211_build_h
+- 		info_flags |= IEEE80211_TX_CTL_REQ_TX_STATUS;
+- #endif
+- 
+-+	info = IEEE80211_SKB_CB(skb);
+-+	memset(info, 0, sizeof(*info));
+-+
+- 	/* convert Ethernet header to proper 802.11 header (based on
+- 	 * operation mode) */
+- 	ethertype = (skb->data[12] << 8) | skb->data[13];
+-@@ -2714,6 +2717,13 @@ static struct sk_buff *ieee80211_build_h
++@@ -2752,6 +2752,13 @@
+  		break;
+  #ifdef CPTCFG_MAC80211_MESH
+  	case NL80211_IFTYPE_MESH_POINT:
+ +		if (ieee80211_hw_check(&local->hw, SUPPORTS_NSS_OFFLOAD) &&
+ +		    (sdata->vif.driver_flags & IEEE80211_VIF_NSS_OFFLOAD_DEBUG_MODE) &&
+ +		    !(is_multicast_ether_addr(skb->data))) {
+-+			info->flags = IEEE80211_TX_CTL_HW_80211_ENCAP;
+-+			goto nss_mesh;
+++			info_flags |= IEEE80211_TX_CTL_HW_80211_ENCAP;
+++			goto share_skb;
+ +		}
+ +
+  		if (!is_multicast_ether_addr(skb->data)) {
+  			struct sta_info *next_hop;
+  			bool mpp_lookup = true;
+-@@ -2976,10 +2986,10 @@ static struct sk_buff *ieee80211_build_h
++@@ -2941,6 +2948,9 @@
++ 	/*
++ 	 * If the skb is shared we need to obtain our own copy.
++ 	 */
+++#ifdef CPTCFG_MAC80211_MESH
+++share_skb:
+++#endif
++ 	skb = skb_share_check(skb, GFP_ATOMIC);
++ 	if (unlikely(!skb)) {
++ 		/* skb_share_check() already freed the skb */
++@@ -2959,6 +2969,10 @@
++ 		info->status_data_idr = 1;
++ 	}
++ 	info->band = band;
+++#ifdef CPTCFG_MAC80211_MESH
+++	if (info_flags & IEEE80211_TX_CTL_HW_80211_ENCAP)
+++		goto header_ready;
+++#endif
++ 
++ 	hdr.frame_control = fc;
++ 	hdr.duration_id = 0;
++@@ -3026,6 +3040,9 @@
+  
+  	skb_reset_mac_header(skb);
+  
+--	info = IEEE80211_SKB_CB(skb);
+--	memset(info, 0, sizeof(*info));
+--
+--	info->flags = info_flags;
+ +#ifdef CPTCFG_MAC80211_MESH
+-+nss_mesh:
+++header_ready:
+ +#endif
+-+	info->flags |= info_flags;
+- 	if (info_id) {
+- 		info->status_data = info_id;
+- 		info->status_data_idr = 1;
+-@@ -4305,6 +4315,7 @@ void __ieee80211_subif_start_xmit(struct
++ 	if (likely(!cookie)) {
++ 		ctrl_flags |= u32_encode_bits(link_id,
++ 					      IEEE80211_TX_CTRL_MLO_LINK);
++@@ -4348,6 +4365,7 @@
+  	struct sk_buff *next;
+  	int len = skb->len;
+  	struct ieee80211_key *key = NULL;
+@@ -1231,7 +1237,7 @@ Signed-off-by: Gautham Kumar Senthilkumaran <quic_gauthamk@quicinc.com>
+  	struct ieee80211_sub_if_data *ap_sdata;
+  
+  	if (unlikely(!ieee80211_sdata_running(sdata) || skb->len < ETH_HLEN)) {
+-@@ -4379,9 +4390,15 @@ void __ieee80211_subif_start_xmit(struct
++@@ -4422,9 +4440,15 @@
+  			goto out;
+  		}
+  
+diff --git a/target/linux/qualcommax/patches-6.12/0600-4-qca-nss-ecm-support-net-bonding-over-LAG-interface.patch b/target/linux/qualcommax/patches-6.12/0600-4-qca-nss-ecm-support-net-bonding-over-LAG-interface.patch
+index f14f432..55ede05 100644
+--- a/target/linux/qualcommax/patches-6.12/0600-4-qca-nss-ecm-support-net-bonding-over-LAG-interface.patch
++++ b/target/linux/qualcommax/patches-6.12/0600-4-qca-nss-ecm-support-net-bonding-over-LAG-interface.patch
+@@ -1,6 +1,6 @@
+ --- a/drivers/net/bonding/bond_3ad.c
+ +++ b/drivers/net/bonding/bond_3ad.c
+-@@ -115,6 +115,40 @@ static void ad_marker_response_received(
++@@ -115,6 +115,40 @@
+  					struct port *port);
+  static void ad_update_actor_keys(struct port *port, bool reset);
+  
+@@ -41,10 +41,11 @@
+  
+  /* ================= api to bonding and kernel code ================== */
+  
+-@@ -1159,7 +1193,31 @@ static void ad_mux_machine(struct port *
++@@ -1162,7 +1196,31 @@
+  			ad_disable_collecting_distributing(port,
+  							   update_slave_arr);
+  			port->ntt = true;
++-			break;
+ +
+ +		/* QCA NSS ECM bonding support - Start */
+ +			/* Send a notificaton about change in state of this
+@@ -68,20 +69,21 @@
+ +				rcu_read_unlock();
+ +			}
+ +
+- 			break;
+++			break;
+ +		/* QCA NSS ECM bonding support - End */
+  		case AD_MUX_COLLECTING_DISTRIBUTING:
+  			port->actor_oper_port_state |= LACP_STATE_COLLECTING;
+  			port->actor_oper_port_state |= LACP_STATE_DISTRIBUTING;
+-@@ -2060,6 +2118,7 @@ static void ad_enable_collecting_distrib
+- 					      bool *update_slave_arr)
+- {
+- 	if (port->aggregator->is_active) {
+-+		struct bond_cb *lag_cb_main; /* QCA NSS ECM bonding support */
++@@ -2072,6 +2130,8 @@
++ 	struct aggregator *aggregator = rcu_dereference(port->aggregator);
++ 
++ 	if (aggregator->is_active) {
+++		struct bond_cb *lag_cb_main;
+++
+  		slave_dbg(port->slave->bond->dev, port->slave->dev,
+  			  "Enabling port %d (LAG %d)\n",
+  			  port->actor_port_number,
+-@@ -2067,6 +2126,16 @@ static void ad_enable_collecting_distrib
++@@ -2079,6 +2139,16 @@
+  		__enable_port(port);
+  		/* Slave array needs update */
+  		*update_slave_arr = true;
+@@ -98,7 +100,7 @@
+  	}
+  }
+  
+-@@ -2824,6 +2893,104 @@ int bond_3ad_get_active_agg_info(struct
++@@ -2842,6 +2912,104 @@
+  	return ret;
+  }
+  
+@@ -205,7 +207,7 @@
+  {
+ --- a/drivers/net/bonding/bond_main.c
+ +++ b/drivers/net/bonding/bond_main.c
+-@@ -268,6 +268,13 @@ static bool bond_time_in_interval(struct
++@@ -270,6 +270,13 @@
+  				  int mod);
+  static void bond_netdev_notify_work(struct work_struct *work);
+  
+@@ -219,10 +221,11 @@
+  /*---------------------------- General routines -----------------------------*/
+  
+  const char *bond_mode_name(int mode)
+-@@ -288,6 +295,21 @@ const char *bond_mode_name(int mode)
++@@ -289,6 +296,21 @@
++ 
+  	return names[mode];
+  }
+- 
+++
+ +/* QCA NSS ECM bonding support */
+ +int bond_get_id(struct net_device *bond_dev)
+ +{
+@@ -237,11 +240,10 @@
+ +}
+ +EXPORT_SYMBOL(bond_get_id);
+ +/* QCA NSS ECM bonding support */
+-+
++ 
+  /**
+   * bond_dev_queue_xmit - Prepare skb for xmit.
+-  *
+-@@ -1316,6 +1338,23 @@ void bond_change_active_slave(struct bon
++@@ -1318,6 +1340,23 @@
+  			if (BOND_MODE(bond) == BOND_MODE_8023AD)
+  				bond_3ad_handle_link_change(new_active, BOND_LINK_UP);
+  
+@@ -265,7 +267,7 @@
+  			if (bond_is_lb(bond))
+  				bond_alb_handle_link_change(bond, new_active, BOND_LINK_UP);
+  		} else {
+-@@ -1925,6 +1964,7 @@ int bond_enslave(struct net_device *bond
++@@ -1927,6 +1966,7 @@
+  	const struct net_device_ops *slave_ops = slave_dev->netdev_ops;
+  	struct slave *new_slave = NULL, *prev_slave;
+  	struct sockaddr_storage ss;
+@@ -273,7 +275,7 @@
+  	int link_reporting;
+  	int res = 0, i;
+  
+-@@ -2392,6 +2432,15 @@ skip_mac_set:
++@@ -2402,6 +2442,15 @@
+  		   bond_is_active_slave(new_slave) ? "an active" : "a backup",
+  		   new_slave->link != BOND_LINK_DOWN ? "an up" : "a down");
+  
+@@ -289,10 +291,11 @@
+  	/* enslave is successful */
+  	bond_queue_slave_event(new_slave);
+  	return 0;
+-@@ -2457,6 +2506,15 @@ err_undo_flags:
++@@ -2466,6 +2515,15 @@
++ 			bond_ether_setup(bond_dev);
+  		}
+  	}
+- 
+++
+ +	/* QCA NSS ECM bonding support - Start */
+ +	rcu_read_lock();
+ +	lag_cb_main = rcu_dereference(bond_cb);
+@@ -301,11 +304,10 @@
+ +
+ +	rcu_read_unlock();
+ +	/* QCA NSS ECM bonding support - End */
+-+
++ 
+  	return res;
+  }
+- 
+-@@ -2478,6 +2536,7 @@ static int __bond_release_one(struct net
++@@ -2488,6 +2546,7 @@
+  	struct bonding *bond = netdev_priv(bond_dev);
+  	struct slave *slave, *oldcurrent;
+  	struct sockaddr_storage ss;
+@@ -313,10 +315,11 @@
+  	int old_flags = bond_dev->flags;
+  	netdev_features_t old_features = bond_dev->features;
+  
+-@@ -2500,6 +2559,15 @@ static int __bond_release_one(struct net
++@@ -2509,6 +2568,15 @@
++ 	}
+  
+  	bond_set_slave_inactive_flags(slave, BOND_SLAVE_NOTIFY_NOW);
+- 
+++
+ +	/* QCA NSS ECM bonding support - Start */
+ +	rcu_read_lock();
+ +	lag_cb_main = rcu_dereference(bond_cb);
+@@ -325,11 +328,10 @@
+ +
+ +	rcu_read_unlock();
+ +	/* QCA NSS ECM bonding support - End */
+-+
++ 
+  	bond_sysfs_slave_del(slave);
+  
+- 	/* recompute stats just before removing the slave */
+-@@ -2830,6 +2898,8 @@ static void bond_miimon_commit(struct bo
++@@ -2839,6 +2907,8 @@
+  	struct slave *slave, *primary, *active;
+  	bool do_failover = false;
+  	struct list_head *iter;
+@@ -338,7 +340,7 @@
+  
+  	ASSERT_RTNL();
+  
+-@@ -2869,6 +2939,12 @@ static void bond_miimon_commit(struct bo
++@@ -2878,6 +2948,12 @@
+  				bond_set_active_slave(slave);
+  			}
+  
+@@ -351,10 +353,11 @@
+  			slave_info(bond->dev, slave->dev, "link status definitely up, %u Mbps %s duplex\n",
+  				   slave->speed == SPEED_UNKNOWN ? 0 : slave->speed,
+  				   slave->duplex ? "full" : "half");
+-@@ -2923,6 +2999,16 @@ static void bond_miimon_commit(struct bo
++@@ -2931,6 +3007,16 @@
++ 		bond_select_active_slave(bond);
+  		unblock_netpoll_tx();
+  	}
+- 
+++
+ +	/* QCA NSS ECM bonding support - Start */
+ +	rcu_read_lock();
+ +	lag_cb_main = rcu_dereference(bond_cb);
+@@ -364,18 +367,18 @@
+ +
+ +	rcu_read_unlock();
+ +	/* QCA NSS ECM bonding support - End */
+-+
++ 
+  	bond_set_carrier(bond);
+  }
+- 
+-@@ -4172,9 +4258,220 @@ static inline u32 bond_eth_hash(struct s
++@@ -4182,8 +4268,219 @@
+  		return 0;
+  
+  	ep = (struct ethhdr *)(data + mhoff);
+ -	return ep->h_dest[5] ^ ep->h_source[5] ^ be16_to_cpu(ep->h_proto);
++-}
+ +	return ep->h_dest[5] ^ ep->h_source[5]; /* QCA NSS ECM bonding support */
+- }
+- 
+++}
+++
+ +/* QCA NSS ECM bonding support - Start */
+ +/* Extract the appropriate headers based on bond's xmit policy */
+ +static bool bond_flow_dissect_without_skb(struct bonding *bond,
+@@ -586,47 +589,49 @@
+ +	return NETDEV_TX_OK;
+ +}
+ +/* QCA NSS ECM bonding support - End */
+-+
++ 
+  static bool bond_flow_ip(struct sk_buff *skb, struct flow_keys *fk, const void *data,
+  			 int hlen, __be16 l2_proto, int *nhoff, int *ip_proto, bool l34)
+- {
+-@@ -5307,15 +5604,18 @@ static netdev_tx_t bond_3ad_xor_xmit(str
++@@ -5362,15 +5659,18 @@
+  				     struct net_device *dev)
+  {
+  	struct bonding *bond = netdev_priv(dev);
+ -	struct bond_up_slave *slaves;
+ -	struct slave *slave;
+-+	/* QCA NSS ECM bonding support - Start */
+-+	struct net_device *outdev = NULL;
+- 
++-
+ -	slaves = rcu_dereference(bond->usable_slaves);
+ -	slave = bond_xmit_3ad_xor_slave_get(bond, skb, slaves);
+ -	if (likely(slave))
+ -		return bond_dev_queue_xmit(bond, skb, slave->dev);
++-
++-	return bond_tx_drop(dev, skb);
+++	/* QCA NSS ECM bonding support - Start */
+++	struct net_device *outdev = NULL;
+++
+ +	outdev = bond_3ad_get_tx_dev(skb, NULL, NULL, NULL,
+ +				     NULL, 0, dev, NULL);
+ +	if (!outdev) {
+ +		dev_kfree_skb(skb);
+ +		return NETDEV_TX_OK;
+ +	}
+- 
+--	return bond_tx_drop(dev, skb);
+++
+ +	return bond_dev_queue_xmit(bond, skb, outdev);
+ +	/* QCA NSS ECM bonding support - End */
+  }
+  
+- /* in broadcast mode, we send everything to all usable interfaces. */
+-@@ -5569,8 +5869,9 @@ static netdev_tx_t __bond_start_xmit(str
+- 		return bond_xmit_roundrobin(skb, dev);
+- 	case BOND_MODE_ACTIVEBACKUP:
+- 		return bond_xmit_activebackup(skb, dev);
+--	case BOND_MODE_8023AD:
++ /* in broadcast mode, we send everything to all or usable slave interfaces.
++@@ -5633,9 +5933,9 @@
++ 	case BOND_MODE_8023AD:
++ 		if (bond_should_broadcast_neighbor(skb, dev))
++ 			return bond_xmit_broadcast(skb, dev, false);
++-		fallthrough;
+++		return bond_3ad_xor_xmit(skb, dev);
+  	case BOND_MODE_XOR:
+-+		return bond_xmit_xor(skb, dev); /* QCA NSS ECM bonding support */
+-+	case BOND_MODE_8023AD:
+- 		return bond_3ad_xor_xmit(skb, dev);
++-		return bond_3ad_xor_xmit(skb, dev);
+++		return bond_xmit_xor(skb, dev);
+  	case BOND_MODE_BROADCAST:
+- 		return bond_xmit_broadcast(skb, dev);
++ 		return bond_xmit_broadcast(skb, dev, true);
++ 	case BOND_MODE_ALB:
+ --- a/include/net/bond_3ad.h
+ +++ b/include/net/bond_3ad.h
+ @@ -308,8 +308,15 @@ int bond_3ad_lacpdu_recv(const struct sk
+diff --git a/target/linux/qualcommax/patches-6.12/0603-5-qca-nss-clients-add-vxlan-support.patch b/target/linux/qualcommax/patches-6.12/0603-5-qca-nss-clients-add-vxlan-support.patch
+index 7ed8874..f168a10 100644
+--- a/target/linux/qualcommax/patches-6.12/0603-5-qca-nss-clients-add-vxlan-support.patch
++++ b/target/linux/qualcommax/patches-6.12/0603-5-qca-nss-clients-add-vxlan-support.patch
+@@ -21,7 +21,7 @@
+  #if IS_ENABLED(CONFIG_IPV6)
+  #include <net/ip6_tunnel.h>
+  #include <net/ip6_checksum.h>
+-@@ -260,6 +274,7 @@ static void __vxlan_fdb_notify(struct vx
++@@ -260,6 +274,7 @@
+  {
+  	struct net *net = dev_net(vxlan->dev);
+  	struct sk_buff *skb;
+@@ -29,7 +29,7 @@
+  	int err = -ENOBUFS;
+  
+  	skb = nlmsg_new(vxlan_nlmsg_size(), GFP_ATOMIC);
+-@@ -275,6 +290,10 @@ static void __vxlan_fdb_notify(struct vx
++@@ -275,6 +290,10 @@
+  	}
+  
+  	rtnl_notify(skb, net, 0, RTNLGRP_NEIGH, NULL, GFP_ATOMIC);
+@@ -40,10 +40,11 @@
+  	return;
+  errout:
+  	rtnl_set_sk_err(net, RTNLGRP_NEIGH, err);
+-@@ -440,6 +459,18 @@ static struct vxlan_fdb *vxlan_find_mac_
++@@ -439,6 +458,18 @@
++ 
+  	return f;
+  }
+- 
+++
+ +/* Find and update age of fdb entry corresponding to MAC. */
+ +void vxlan_fdb_update_mac(struct vxlan_dev *vxlan, const u8 *mac, uint32_t vni)
+ +{
+@@ -55,30 +56,29 @@
+ +	spin_unlock_bh(&vxlan->hash_lock[hash_index]);
+ +}
+ +EXPORT_SYMBOL(vxlan_fdb_update_mac);
+-+
++ 
+  /* caller should hold vxlan->hash_lock */
+  static struct vxlan_rdst *vxlan_fdb_find_rdst(struct vxlan_fdb *f,
+- 					      union vxlan_addr *ip, __be16 port,
+-@@ -2541,6 +2572,9 @@ void vxlan_xmit_one(struct sk_buff *skb,
++@@ -2564,6 +2595,9 @@
+  			goto out_unlock;
+  		}
+  
+-+		/* Reset the skb_iif to Tunnels interface index */
+++		/* Record the tunnel interface for accelerated flows. */
+ +		skb->skb_iif = dev->ifindex;
+ +
+- 		tos = ip_tunnel_ecn_encap(tos, old_iph, skb);
++ 		tos = ip_tunnel_ecn_encap(tos, ip_hdr(skb), skb);
+  		ttl = ttl ? : ip4_dst_hoplimit(&rt->dst);
+  		err = vxlan_build_skb(skb, ndst, sizeof(struct iphdr),
+-@@ -2609,6 +2643,9 @@ void vxlan_xmit_one(struct sk_buff *skb,
++@@ -2631,6 +2665,9 @@
++ 				      vni, md, flags, udp_sum);
+  		if (err < 0)
+  			goto tx_error;
+- 
+++
+ +		/* Reset the skb_iif to Tunnels interface index */
+ +		skb->skb_iif = dev->ifindex;
+-+
++ 
+  		udp_tunnel6_xmit_skb(ndst, sock6->sock->sk, skb, dev,
+  				     &saddr, &pkey->u.ipv6.dst, tos, ttl,
+- 				     pkey->label, src_port, dst_port, !udp_sum);
+ --- a/include/net/vxlan.h
+ +++ b/include/net/vxlan.h
+ @@ -353,6 +353,19 @@ struct vxlan_dev {
+diff --git a/target/linux/qualcommax/patches-6.12/0607-2-qca-nss-clients-add-ipsec-support.patch b/target/linux/qualcommax/patches-6.12/0607-2-qca-nss-clients-add-ipsec-support.patch
+index e0686e5..a545265 100644
+--- a/target/linux/qualcommax/patches-6.12/0607-2-qca-nss-clients-add-ipsec-support.patch
++++ b/target/linux/qualcommax/patches-6.12/0607-2-qca-nss-clients-add-ipsec-support.patch
+@@ -166,15 +166,6 @@ Signed-off-by: Pavithra R <quic_pavir@quicinc.com>
+  #ifdef CONFIG_XFRM_SUB_POLICY
+  void xfrm_tmpl_sort(struct xfrm_tmpl **dst, struct xfrm_tmpl **src, int n,
+  		    unsigned short family);
+-@@ -1707,7 +1727,7 @@ void xfrm_sad_getinfo(struct net *net, s
+- void xfrm_spd_getinfo(struct net *net, struct xfrmk_spdinfo *si);
+- u32 xfrm_replay_seqhi(struct xfrm_state *x, __be32 net_seq);
+- int xfrm_init_replay(struct xfrm_state *x, struct netlink_ext_ack *extack);
+--u32 xfrm_state_mtu(struct xfrm_state *x, int mtu);
+-+int xfrm_state_mtu(struct xfrm_state *x, int mtu);
+- int __xfrm_init_state(struct xfrm_state *x, bool init_replay, bool offload,
+- 		      struct netlink_ext_ack *extack);
+- int xfrm_init_state(struct xfrm_state *x);
+ --- a/net/xfrm/xfrm_policy.c
+ +++ b/net/xfrm/xfrm_policy.c
+ @@ -4310,6 +4310,10 @@ static int __net_init xfrm_net_init(stru
+@@ -190,16 +181,7 @@ Signed-off-by: Pavithra R <quic_pavir@quicinc.com>
+  	net->xfrm.policy_default[XFRM_POLICY_OUT] = XFRM_USERPOLICY_ACCEPT;
+ --- a/net/xfrm/xfrm_state.c
+ +++ b/net/xfrm/xfrm_state.c
+-@@ -28,8 +28,6 @@
+- #include <linux/interrupt.h>
+- #include <linux/kernel.h>
+- 
+--#include <crypto/aead.h>
+--
+- #include "xfrm_hash.h"
+- 
+- #define xfrm_state_deref_prot(table, net) \
+-@@ -771,6 +769,7 @@ int __xfrm_state_delete(struct xfrm_stat
++@@ -774,6 +772,7 @@
+  		spin_unlock(&net->xfrm.xfrm_state_lock);
+  
+  		xfrm_dev_state_delete(x);
+@@ -207,7 +189,7 @@ Signed-off-by: Pavithra R <quic_pavir@quicinc.com>
+  
+  		xfrm_state_delete_tunnel(x);
+  
+-@@ -2999,6 +2998,20 @@ struct xfrm_state_afinfo *xfrm_state_get
++@@ -3012,6 +3011,20 @@
+  	return afinfo;
+  }
+  
+@@ -228,51 +210,17 @@ Signed-off-by: Pavithra R <quic_pavir@quicinc.com>
+  void xfrm_flush_gc(void)
+  {
+  	flush_work(&xfrm_state_gc_work);
+-@@ -3017,38 +3030,16 @@ static void xfrm_state_delete_tunnel(str
+- 	}
+- }
+- 
+--u32 xfrm_state_mtu(struct xfrm_state *x, int mtu)
+-+int xfrm_state_mtu(struct xfrm_state *x, int mtu)
+- {
+- 	const struct xfrm_type *type = READ_ONCE(x->type);
+--	struct crypto_aead *aead;
+--	u32 blksize, net_adj = 0;
+- 
+--	if (x->km.state != XFRM_STATE_VALID ||
+--	    !type || type->proto != IPPROTO_ESP)
+--		return mtu - x->props.header_len;
+-+	if (x->km.state == XFRM_STATE_VALID &&
+-+	    type && type->get_mtu)
++@@ -3036,6 +3049,9 @@
++ 	struct crypto_aead *aead;
++ 	u32 blksize, net_adj = 0;
++ 	u32 overhead, payload_mtu;
+++
+++	if (x->km.state == XFRM_STATE_VALID && type && type->get_mtu)
+ +		return type->get_mtu(x, mtu);
+  
+--	aead = x->data;
+--	blksize = ALIGN(crypto_aead_blocksize(aead), 4);
+--
+--	switch (x->props.mode) {
+--	case XFRM_MODE_TRANSPORT:
+--	case XFRM_MODE_BEET:
+--		if (x->props.family == AF_INET)
+--			net_adj = sizeof(struct iphdr);
+--		else if (x->props.family == AF_INET6)
+--			net_adj = sizeof(struct ipv6hdr);
+--		break;
+--	case XFRM_MODE_TUNNEL:
+--		break;
+--	default:
+--		WARN_ON_ONCE(1);
+--		break;
+--	}
+--
+--	return ((mtu - x->props.header_len - crypto_aead_authsize(aead) -
+--		 net_adj) & ~(blksize - 1)) + net_adj - 2;
+-+	return mtu - x->props.header_len;
+- }
+--EXPORT_SYMBOL_GPL(xfrm_state_mtu);
+- 
+- int __xfrm_init_state(struct xfrm_state *x, bool init_replay, bool offload,
+- 		      struct netlink_ext_ack *extack)
+-@@ -3394,3 +3385,39 @@ void xfrm_audit_state_icvfail(struct xfr
++ 	if (x->km.state != XFRM_STATE_VALID ||
++ 	    !type || type->proto != IPPROTO_ESP) {
++@@ -3420,3 +3436,39 @@
+  }
+  EXPORT_SYMBOL_GPL(xfrm_audit_state_icvfail);
+  #endif /* CONFIG_AUDITSYSCALL */
+@@ -331,122 +279,3 @@ Signed-off-by: Pavithra R <quic_pavir@quicinc.com>
+  		__xfrm_state_put(x);
+  		goto out;
+  	}
+---- a/net/ipv4/esp4.c
+-+++ b/net/ipv4/esp4.c
+-@@ -37,6 +37,8 @@ struct esp_output_extra {
+- 
+- #define ESP_SKB_CB(__skb) ((struct esp_skb_cb *)&((__skb)->cb[0]))
+- 
+-+static u32 esp4_get_mtu(struct xfrm_state *x, int mtu);
+-+
+- /*
+-  * Allocate an AEAD request structure with extra space for SG and IV.
+-  *
+-@@ -644,7 +646,7 @@ static int esp_output(struct xfrm_state
+- 		struct xfrm_dst *dst = (struct xfrm_dst *)skb_dst(skb);
+- 		u32 padto;
+- 
+--		padto = min(x->tfcpad, xfrm_state_mtu(x, dst->child_mtu_cached));
+-+		padto = min(x->tfcpad, esp4_get_mtu(x, dst->child_mtu_cached));
+- 		if (skb->len < padto)
+- 			esp.tfclen = padto - skb->len;
+- 	}
+-@@ -945,6 +947,28 @@ out:
+- 	return err;
+- }
+- 
+-+static u32 esp4_get_mtu(struct xfrm_state *x, int mtu)
+-+{
+-+	struct crypto_aead *aead = x->data;
+-+	u32 blksize = ALIGN(crypto_aead_blocksize(aead), 4);
+-+	unsigned int net_adj;
+-+
+-+	switch (x->props.mode) {
+-+	case XFRM_MODE_TRANSPORT:
+-+	case XFRM_MODE_BEET:
+-+		net_adj = sizeof(struct iphdr);
+-+		break;
+-+	case XFRM_MODE_TUNNEL:
+-+		net_adj = 0;
+-+		break;
+-+	default:
+-+		BUG();
+-+	}
+-+
+-+	return ((mtu - x->props.header_len - crypto_aead_authsize(aead) -
+-+		 net_adj) & ~(blksize - 1)) + net_adj - 2;
+-+}
+-+
+- static int esp4_err(struct sk_buff *skb, u32 info)
+- {
+- 	struct net *net = dev_net(skb->dev);
+-@@ -1186,6 +1210,7 @@ static const struct xfrm_type esp_type =
+- 	.flags		= XFRM_TYPE_REPLAY_PROT,
+- 	.init_state	= esp_init_state,
+- 	.destructor	= esp_destroy,
+-+	.get_mtu	= esp4_get_mtu,
+- 	.input		= esp_input,
+- 	.output		= esp_output,
+- };
+---- a/net/ipv6/esp6.c
+-+++ b/net/ipv6/esp6.c
+-@@ -53,6 +53,8 @@ struct esp_output_extra {
+- 
+- #define ESP_SKB_CB(__skb) ((struct esp_skb_cb *)&((__skb)->cb[0]))
+- 
+-+static u32 esp6_get_mtu(struct xfrm_state *x, int mtu);
+-+
+- /*
+-  * Allocate an AEAD request structure with extra space for SG and IV.
+-  *
+-@@ -676,7 +678,7 @@ static int esp6_output(struct xfrm_state
+- 		struct xfrm_dst *dst = (struct xfrm_dst *)skb_dst(skb);
+- 		u32 padto;
+- 
+--		padto = min(x->tfcpad, xfrm_state_mtu(x, dst->child_mtu_cached));
+-+		padto = min(x->tfcpad, esp6_get_mtu(x, dst->child_mtu_cached));
+- 		if (skb->len < padto)
+- 			esp.tfclen = padto - skb->len;
+- 	}
+-@@ -987,6 +989,19 @@ out:
+- 	return ret;
+- }
+- 
+-+static u32 esp6_get_mtu(struct xfrm_state *x, int mtu)
+-+{
+-+	struct crypto_aead *aead = x->data;
+-+	u32 blksize = ALIGN(crypto_aead_blocksize(aead), 4);
+-+	unsigned int net_adj = 0;
+-+
+-+	if (x->props.mode != XFRM_MODE_TUNNEL)
+-+		net_adj = sizeof(struct ipv6hdr);
+-+
+-+	return ((mtu - x->props.header_len - crypto_aead_authsize(aead) -
+-+		 net_adj) & ~(blksize - 1)) + net_adj - 2;
+-+}
+-+
+- static int esp6_err(struct sk_buff *skb, struct inet6_skb_parm *opt,
+- 		    u8 type, u8 code, int offset, __be32 info)
+- {
+-@@ -1232,6 +1247,7 @@ static const struct xfrm_type esp6_type
+- 	.flags		= XFRM_TYPE_REPLAY_PROT,
+- 	.init_state	= esp6_init_state,
+- 	.destructor	= esp6_destroy,
+-+	.get_mtu	= esp6_get_mtu,
+- 	.input		= esp6_input,
+- 	.output		= esp6_output,
+- };
+---- a/net/xfrm/xfrm_device.c
+-+++ b/net/xfrm/xfrm_device.c
+-@@ -418,8 +418,9 @@ bool xfrm_dev_offload_ok(struct sk_buff
+- 
+- 	if (x->xso.type == XFRM_DEV_OFFLOAD_PACKET ||
+- 	    ((!dev || (dev == xfrm_dst_path(dst)->dev)) &&
+--	     !xdst->child->xfrm)) {
+--		mtu = xfrm_state_mtu(x, xdst->child_mtu_cached);
+-+	     !(xdst->child->xfrm && x->type->get_mtu))) {
+-+		mtu = x->type->get_mtu(x, xdst->child_mtu_cached);
+-+
+- 		if (skb->len <= mtu)
+- 			goto ok;
+- 
+diff --git a/target/linux/qualcommax/patches-6.12/0981-1-qca-skb_recycler-support.patch b/target/linux/qualcommax/patches-6.12/0981-1-qca-skb_recycler-support.patch
+index 4822e51..fc0ab3f 100644
+--- a/target/linux/qualcommax/patches-6.12/0981-1-qca-skb_recycler-support.patch
++++ b/target/linux/qualcommax/patches-6.12/0981-1-qca-skb_recycler-support.patch
+@@ -206,7 +206,7 @@
+  
+  #ifdef CONFIG_SKB_EXTENSIONS
+  static struct kmem_cache *skbuff_ext_cache __ro_after_init;
+-@@ -600,19 +631,33 @@ static void *kmalloc_reserve(unsigned in
++@@ -600,19 +631,33 @@
+  	bool ret_pfmemalloc = false;
+  	size_t obj_size;
+  	void *obj;
+@@ -245,7 +245,7 @@
+  		goto out;
+  	}
+  
+-@@ -695,10 +740,11 @@ struct sk_buff *__alloc_skb(unsigned int
++@@ -695,10 +740,11 @@
+  	 * aligned memory blocks, unless SLUB/SLAB debug is enabled.
+  	 * Both skb->head and skb_shared_info are cache line aligned.
+  	 */
+@@ -258,7 +258,7 @@
+  	 * Put skb_shared_info exactly at the end of allocated zone,
+  	 * to allow max possible filling before reallocation.
+  	 */
+-@@ -733,7 +779,7 @@ EXPORT_SYMBOL(__alloc_skb);
++@@ -733,7 +779,7 @@
+  /**
+   *	__netdev_alloc_skb - allocate an skbuff for rx on a specific device
+   *	@dev: network device to receive on
+@@ -267,17 +267,17 @@
+   *	@gfp_mask: get_free_pages mask, passed to alloc_skb
+   *
+   *	Allocate a new &sk_buff and assign it a usage count of one. The
+-@@ -743,22 +789,48 @@ EXPORT_SYMBOL(__alloc_skb);
++@@ -743,22 +789,48 @@
+   *
+   *	%NULL is returned if there is no free memory.
+   */
+ -struct sk_buff *__netdev_alloc_skb(struct net_device *dev, unsigned int len,
+ -				   gfp_t gfp_mask)
++-{
+ +struct sk_buff *__netdev_alloc_skb(struct net_device *dev,
+ +				   unsigned int length, gfp_t gfp_mask)
+- {
+--	struct page_frag_cache *nc;
+- 	struct sk_buff *skb;
+++{
+++	struct sk_buff *skb;
+ +	unsigned int len = length;
+ +
+ +#ifdef CONFIG_SKB_RECYCLER
+@@ -298,7 +298,8 @@
+ +		goto skb_fail;
+ +	goto skb_success;
+ +#else
+-+	struct page_frag_cache *nc;
++ 	struct page_frag_cache *nc;
++-	struct sk_buff *skb;
+  	bool pfmemalloc;
+ +	bool page_frag_alloc_enable = true;
+  	void *data;
+@@ -320,7 +321,7 @@
+  		skb = __alloc_skb(len, gfp_mask, SKB_ALLOC_RX, NUMA_NO_NODE);
+  		if (!skb)
+  			goto skb_fail;
+-@@ -798,6 +870,7 @@ struct sk_buff *__netdev_alloc_skb(struc
++@@ -798,6 +870,7 @@
+  	if (pfmemalloc)
+  		skb->pfmemalloc = 1;
+  	skb->head_frag = 1;
+@@ -328,10 +329,11 @@
+  
+  skb_success:
+  	skb_reserve(skb, NET_SKB_PAD);
+-@@ -808,6 +881,61 @@ skb_fail:
++@@ -807,6 +880,61 @@
++ 	return skb;
+  }
+  EXPORT_SYMBOL(__netdev_alloc_skb);
+- 
+++
+ +#ifdef CONFIG_SKB_RECYCLER
+ +/* __netdev_alloc_skb_no_skb_reset - allocate an skbuff for rx on a specific device
+ + *	@dev: network device to receive on
+@@ -386,11 +388,10 @@
+ +}
+ +EXPORT_SYMBOL(__netdev_alloc_skb_no_skb_reset);
+ +#endif
+-+
++ 
+  /**
+   *	napi_alloc_skb - allocate skbuff for rx in a specific NAPI instance
+-  *	@napi: napi instance this buffer was allocated for
+-@@ -1105,7 +1233,8 @@ static void skb_free_head(struct sk_buff
++@@ -1111,7 +1239,8 @@
+  	}
+  }
+  
+@@ -400,7 +401,7 @@
+  {
+  	struct skb_shared_info *shinfo = skb_shinfo(skb);
+  	int i;
+-@@ -1145,7 +1274,7 @@ exit:
++@@ -1151,7 +1280,7 @@
+  /*
+   *	Free an skbuff by memory without cleaning the state.
+   */
+@@ -409,7 +410,7 @@
+  {
+  	struct sk_buff_fclones *fclones;
+  
+-@@ -1189,11 +1318,12 @@ void skb_release_head_state(struct sk_bu
++@@ -1195,11 +1324,12 @@
+  }
+  
+  /* Free everything but the sk_buff shell. */
+@@ -424,7 +425,7 @@
+  }
+  
+  /**
+-@@ -1207,7 +1337,7 @@ static void skb_release_all(struct sk_bu
++@@ -1213,7 +1343,7 @@
+  
+  void __kfree_skb(struct sk_buff *skb)
+  {
+@@ -433,7 +434,7 @@
+  	kfree_skbmem(skb);
+  }
+  EXPORT_SYMBOL(__kfree_skb);
+-@@ -1244,8 +1374,13 @@ bool __sk_skb_reason_drop(struct sock *s
++@@ -1250,8 +1380,13 @@
+  void __fix_address
+  sk_skb_reason_drop(struct sock *sk, struct sk_buff *skb, enum skb_drop_reason reason)
+  {
+@@ -448,7 +449,7 @@
+  }
+  EXPORT_SYMBOL(sk_skb_reason_drop);
+  
+-@@ -1266,7 +1401,7 @@ static void kfree_skb_add_bulk(struct sk
++@@ -1272,7 +1407,7 @@
+  		return;
+  	}
+  
+@@ -457,7 +458,7 @@
+  	sa->skb_array[sa->skb_count++] = skb;
+  
+  	if (unlikely(sa->skb_count == KFREE_SKB_BULK_SIZE)) {
+-@@ -1424,7 +1559,6 @@ void skb_tx_error(struct sk_buff *skb)
++@@ -1433,7 +1568,6 @@
+  }
+  EXPORT_SYMBOL(skb_tx_error);
+  
+@@ -465,7 +466,7 @@
+  /**
+   *	consume_skb - free an skbuff
+   *	@skb: buffer to free
+-@@ -1433,18 +1567,93 @@ EXPORT_SYMBOL(skb_tx_error);
++@@ -1442,16 +1576,91 @@
+   *	Functions identically to kfree_skb, but kfree_skb assumes that the frame
+   *	is being dropped after a failure and notes that
+   */
+@@ -517,8 +518,8 @@
+  }
+  EXPORT_SYMBOL(consume_skb);
+  #endif
+- 
+- /**
+++
+++/**
+ + *	consume_skb_list_fast - free a list of skbs
+ + *	@skb_list: head of the buffer list
+ + *
+@@ -555,12 +556,10 @@
+ +	}
+ +}
+ +EXPORT_SYMBOL(consume_skb_list_fast);
+-+
+-+/**
++ 
++ /**
+   *	__consume_stateless_skb - free an skbuff, assuming it is stateless
+-  *	@skb: buffer to free
+-  *
+-@@ -1454,7 +1663,7 @@ EXPORT_SYMBOL(consume_skb);
++@@ -1463,7 +1672,7 @@
+  void __consume_stateless_skb(struct sk_buff *skb)
+  {
+  	trace_consume_skb(skb, __builtin_return_address(0));
+@@ -569,7 +568,7 @@
+  	kfree_skbmem(skb);
+  }
+  
+-@@ -1483,7 +1692,7 @@ static void napi_skb_cache_put(struct sk
++@@ -1492,7 +1701,7 @@
+  
+  void __napi_kfree_skb(struct sk_buff *skb, enum skb_drop_reason reason)
+  {
+@@ -578,7 +577,7 @@
+  	napi_skb_cache_put(skb);
+  }
+  
+-@@ -1521,7 +1730,7 @@ void napi_consume_skb(struct sk_buff *sk
++@@ -1530,7 +1739,7 @@
+  		return;
+  	}
+  
+@@ -587,7 +586,7 @@
+  	napi_skb_cache_put(skb);
+  }
+  EXPORT_SYMBOL(napi_consume_skb);
+-@@ -1547,6 +1756,11 @@ static void __copy_skb_header(struct sk_
++@@ -1556,6 +1765,11 @@
+  	new->queue_mapping = old->queue_mapping;
+  
+  	memcpy(&new->headers, &old->headers, sizeof(new->headers));
+@@ -599,7 +598,7 @@
+  	CHECK_SKB_FIELD(protocol);
+  	CHECK_SKB_FIELD(csum);
+  	CHECK_SKB_FIELD(hash);
+-@@ -1652,7 +1866,7 @@ EXPORT_SYMBOL_GPL(alloc_skb_for_msg);
++@@ -1661,7 +1875,7 @@
+   */
+  struct sk_buff *skb_morph(struct sk_buff *dst, struct sk_buff *src)
+  {
+@@ -608,7 +607,7 @@
+  	return __skb_clone(dst, src);
+  }
+  EXPORT_SYMBOL_GPL(skb_morph);
+-@@ -2279,6 +2493,7 @@ int pskb_expand_head(struct sk_buff *skb
++@@ -2288,6 +2502,7 @@
+  	if (skb_pfmemalloc(skb))
+  		gfp_mask |= __GFP_MEMALLOC;
+  
+@@ -616,7 +615,7 @@
+  	data = kmalloc_reserve(&size, gfp_mask, NUMA_NO_NODE, NULL);
+  	if (!data)
+  		goto nodata;
+-@@ -2309,7 +2524,7 @@ int pskb_expand_head(struct sk_buff *skb
++@@ -2318,7 +2533,7 @@
+  		if (skb_has_frag_list(skb))
+  			skb_clone_fraglist(skb);
+  
+@@ -625,7 +624,7 @@
+  	} else {
+  		skb_free_head(skb);
+  	}
+-@@ -2339,6 +2554,10 @@ int pskb_expand_head(struct sk_buff *skb
++@@ -2348,6 +2563,10 @@
+  	if (!skb->sk || skb->destructor == sock_edemux)
+  		skb->truesize += size - osize;
+  
+@@ -636,7 +635,7 @@
+  	return 0;
+  
+  nofrags:
+-@@ -5116,6 +5335,17 @@ static void skb_extensions_init(void) {}
++@@ -5147,6 +5366,17 @@
+  
+  void __init skb_init(void)
+  {
+@@ -654,7 +653,7 @@
+  	net_hotdata.skbuff_cache = kmem_cache_create_usercopy("skbuff_head_cache",
+  					      sizeof(struct sk_buff),
+  					      0,
+-@@ -5141,6 +5371,7 @@ void __init skb_init(void)
++@@ -5172,6 +5402,7 @@
+  						SKB_SMALL_HEAD_HEADROOM,
+  						NULL);
+  	skb_extensions_init();
+@@ -662,7 +661,7 @@
+  }
+  
+  static int
+-@@ -6674,6 +6905,7 @@ static int pskb_carve_inside_header(stru
++@@ -6756,6 +6987,7 @@
+  	if (skb_pfmemalloc(skb))
+  		gfp_mask |= __GFP_MEMALLOC;
+  
+@@ -670,7 +669,7 @@
+  	data = kmalloc_reserve(&size, gfp_mask, NUMA_NO_NODE, NULL);
+  	if (!data)
+  		return -ENOMEM;
+-@@ -6697,7 +6929,7 @@ static int pskb_carve_inside_header(stru
++@@ -6786,7 +7018,7 @@
+  			skb_frag_ref(skb, i);
+  		if (skb_has_frag_list(skb))
+  			skb_clone_fraglist(skb);
+@@ -679,7 +678,7 @@
+  	} else {
+  		/* we can reuse existing recount- all we did was
+  		 * relocate values
+-@@ -6790,6 +7022,7 @@ static int pskb_carve_inside_nonlinear(s
++@@ -6879,6 +7111,7 @@
+  	if (skb_pfmemalloc(skb))
+  		gfp_mask |= __GFP_MEMALLOC;
+  
+@@ -687,10 +686,10 @@
+  	data = kmalloc_reserve(&size, gfp_mask, NUMA_NO_NODE, NULL);
+  	if (!data)
+  		return -ENOMEM;
+-@@ -6837,7 +7070,7 @@ static int pskb_carve_inside_nonlinear(s
+- 		skb_kfree_head(data, size);
+- 		return -ENOMEM;
++@@ -6933,7 +7166,7 @@
+  	}
++ 	if (skb_zcopy(skb))
++ 		net_zcopy_get(skb_zcopy(skb));
+ -	skb_release_data(skb, SKB_CONSUMED);
+ +	skb_release_data(skb, SKB_CONSUMED, false);
+  
