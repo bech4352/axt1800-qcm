@@ -4,15 +4,46 @@ This source port targets the Slate AX with Qualcomm NSS wired routing, ECM flow 
 
 ## Build from source
 
-On a Linux host with the [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem), run this command from the port directory. Supply a new working directory. Budget space for a full OpenWrt toolchain build.
+Use an x86-64 Linux machine or VM and build as a regular user on a Linux filesystem. Allow about 35 GB of free disk space for sources, the toolchain and build intermediates. On Ubuntu 24.04 or Debian 13, install the build dependencies first. [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem)
 
 ```sh
-./build.sh ./openwrt-clean
+sudo apt update
+sudo apt install build-essential bison ca-certificates cpio curl file flex gawk \
+  gettext git libelf-dev libncurses-dev libssl-dev perl python3 \
+  python3-setuptools python3-venv rsync time unzip wget xz-utils zlib1g-dev zstd
 ```
 
-The script sets umask 022 before cloning OpenWrt, applying patches, fetching feeds and running make. It checks the upstream revision. The fourth patch checks service permissions during root filesystem assembly. The board seed includes the standard LuCI web interface and its uHTTPd web server. Set `JOBS` to change the default of four parallel jobs.
+Clone this repository and run the build script. Choose a directory name that does not exist yet. `JOBS` defaults to 4. Set it to suit your CPU and available RAM.
 
-Image outputs go to `bin/targets/qualcommax/ipq60xx/`. The board profile is `glinet_gl-axt1800`. The GL-AX1800 has a separate profile.
+```sh
+umask 022
+git clone --branch main https://github.com/bech4352/axt1800-qcm.git
+cd axt1800-qcm
+JOBS=4 ./build.sh openwrt-clean
+```
+
+The script pins OpenWrt and its feeds, applies the NSS and permission patches, and checks that the package selection includes LuCI, MultiWAN Manager, Travelmate, policy routing, WireGuard, OpenVPN and Android and iPhone tethering. It compiles the kernel and matching modules together. The first build also compiles the toolchain.
+
+If the download or compile fails **after** the script has finished checking the package configuration, correct the reported error and resume in the same build tree.
+
+```sh
+cd openwrt-clean
+umask 022
+make -j4 download
+make -j4 V=s
+```
+
+### Find and flash the image
+
+The output directory is `openwrt-clean/bin/targets/qualcommax/ipq60xx/`. Choose a filename containing **`glinet_gl-axt1800`** for the Slate AX.
+
+| Starting point | Image ending |
+| --- | --- |
+| Already running OpenWrt, including the previous NSS + LuCI build | `squashfs-sysupgrade.bin` |
+| GL.iNet U-Boot web recovery | `squashfs-factory.ubi` |
+| Stock GL.iNet firmware upgrade page | `squashfs-factory.bin` |
+
+Before flashing, back up your settings and verify the image against the generated checksums. Disable settings preservation when upgrading from the stock GL.iNet web interface. [GL-AXT1800 installation notes](https://github.com/openwrt/openwrt/commit/c3f2bb7afc72a6b6af99ff466bc22d9f123e36ab)
 
 ## Travel networking
 
@@ -37,8 +68,6 @@ The first patch carries the donor integration and pins the package feeds. The su
 The published `builds/25.12.6-nss.1` artifacts have root-only access to the musl loader and libgcc. Normal startup stalls at ubus. The directory modes in the checkout matter because the OpenWrt packaging recipes preserve modes when copying base files and libraries. Reusing an old checkout or binary package can carry these modes into a new image.
 
 The [permission-corrected factory and sysupgrade downloads](https://github.com/bech4352/axt1800-qcm/tree/builds/25.12.6-nss.1-permissions/firmware) repackage the published kernel and root filesystem. Shared paths were compared with the official OpenWrt 25.12.6 image for this board. For the extra /init file the reference is the executable script in the pinned OpenWrt checkout. Those archived images provide SSH by default. New builds also include LuCI. The first serial checkpoint is `procd: - init -`. From a normal shell, run `ubus call system board` to check board identity and message bus operation.
-
-For the GL-AXT1800 U-Boot web recovery page use `factory.ubi`. The stock GL.iNet firmware upgrade page takes `factory.bin` with settings preservation disabled. An already running OpenWrt installation uses `sysupgrade.bin`. Recovery replaces the installed firmware and can clear settings. [OpenWrt board installation instructions](https://github.com/openwrt/openwrt/commit/c3f2bb7afc72a6b6af99ff466bc22d9f123e36ab)
 
 To verify acceleration after boot, start with plain wired WAN routing and test from two external hosts. Run a second routed test from a Wi-Fi client. Check the NSS IPv4 and Wi-Fi counters before and during the corresponding transfers.
 
