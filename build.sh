@@ -24,7 +24,7 @@ git -c user.name='Slate AX Build' -c user.email=build@localhost am "$port"/patch
 ./scripts/feeds install -a
 cp configs/gl-axt1800-nss.config .config
 make defconfig
-for package in luci luci-app-mwan3 luci-app-travelmate luci-app-pbr \
+for package in luci luci-ssl vnstat2 luci-app-vnstat2 luci-app-mwan3 luci-app-travelmate luci-app-pbr \
     luci-proto-wireguard luci-app-openvpn openvpn-openssl \
     kmod-usb-net-rndis kmod-usb-net-cdc-ncm kmod-usb-net-ipheth usbmuxd; do
     if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then

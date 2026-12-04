@@ -1,0 +1,19 @@
+From cc082e474479605bfdca30c33753b4d0f0ae491c Mon Sep 17 00:00:00 2001
+From: Codex <codex@localhost>
+Date: Fri, 4 Dec 2026 23:07:35 +0000
+Subject: [PATCH] Include LuCI HTTPS and vnStat 2 for Slate AX
+
+---
+ configs/gl-axt1800-nss.config | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/configs/gl-axt1800-nss.config b/configs/gl-axt1800-nss.config
+index acec1ad..e29a44f 100644
+--- a/configs/gl-axt1800-nss.config
++++ b/configs/gl-axt1800-nss.config
+@@ -18,3 +18,5 @@ CONFIG_PACKAGE_kmod-usb-net-rndis=y
+ CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
+ CONFIG_PACKAGE_kmod-usb-net-ipheth=y
+ CONFIG_PACKAGE_usbmuxd=y
++CONFIG_PACKAGE_luci-ssl=y
++CONFIG_PACKAGE_luci-app-vnstat2=y

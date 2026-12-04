@@ -40,7 +40,7 @@ cd axt1800-qcm
 JOBS=4 ./build.sh openwrt-clean
 ```
 
-The script pins OpenWrt and its feeds, applies the NSS and permission patches, and checks that the package selection includes LuCI, MultiWAN Manager, Travelmate, policy routing, WireGuard, OpenVPN and Android and iPhone tethering. It compiles the kernel and matching modules together. The first build also compiles the toolchain.
+The script pins OpenWrt and its feeds, applies the NSS and permission patches, and checks that the package selection includes LuCI with HTTPS, vnStat 2 traffic monitoring, MultiWAN Manager, Travelmate, policy routing, WireGuard, OpenVPN and Android and iPhone tethering. It compiles the kernel and matching modules together. The first build also compiles the toolchain.
 
 If the download or compile fails **after** the script has finished checking the package configuration, correct the reported error and resume in the same build tree.
 
